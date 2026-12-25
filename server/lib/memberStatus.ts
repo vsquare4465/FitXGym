@@ -16,9 +16,11 @@ export function computeMemberDisplayStatus(
   expiryDate: string,
   hasPendingPayment: boolean,
   paymentExempt = false,
+  staff = false,
 ): MemberDisplayStatus {
   if (status === 'Frozen') return 'Inactive';
   if (status === 'Pending') return 'Pending';
+  if (staff && status === 'Active') return 'Active';
   if (!paymentExempt && hasPendingPayment) return 'Payment Pending';
 
   const days = daysUntil(expiryDate);

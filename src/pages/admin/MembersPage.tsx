@@ -12,6 +12,7 @@ import AadhaarPicker from '../../components/admin/AadhaarPicker';
 import { adminApi } from '../../api/client';
 import { fillTemplate, openWhatsApp, WHATSAPP_TEMPLATES } from '../../lib/whatsapp';
 import { aadhaarValidationMessage, digitsOnly, parseOptionalAmount, phoneValidationMessage, shortAddress } from '../../lib/validation';
+import { matchesMemberSearch, newestMembersFirst } from '../../lib/memberList';
 
 type Filter = 'all' | 'active' | 'expiring' | 'expired' | 'pending' | 'free';
 type PayMode = 'later' | 'now';
@@ -67,7 +68,7 @@ export default function MembersPage() {
   }, [selectedPlanId, form.planId]);
 
   const enriched = useMemo(() => {
-    return (members as Member[]).map(m => ({
+    return [...(members as Member[])].sort(newestMembersFirst).map(m => ({
       member: m,
       status: getMemberDisplayStatus(m, payments as Payment[]),
       planName: planMap[m.planId]?.name || m.planId,
@@ -75,11 +76,7 @@ export default function MembersPage() {
   }, [members, payments, planMap]);
 
   const filtered = enriched.filter(({ member, status }) => {
-    const q = search.toLowerCase();
-    const matchSearch = !q || member.name.toLowerCase().includes(q) ||
-      (member.phone || '').includes(q) || member.id.toLowerCase().includes(q) ||
-      (member.address || '').toLowerCase().includes(q) ||
-      digitsOnly(member.aadhaar || '').includes(digitsOnly(q));
+    const matchSearch = matchesMemberSearch(member, search);
     const matchFilter =
       filter === 'all' ||
       (filter === 'active' && status === 'Active') ||
@@ -98,7 +95,7 @@ export default function MembersPage() {
       setFormError("Enter the member's full name.");
       return;
     }
-    if (!selectedPlanId) {
+    if (form.membershipType !== 'Staff' && !selectedPlanId) {
       setFormError('Pick a membership plan.');
       return;
     }
@@ -141,7 +138,7 @@ export default function MembersPage() {
         idProofUrl: form.idProofUrl,
         address: shortAddress(form.address) || undefined,
         photo: form.photo || undefined,
-        planId: selectedPlanId,
+        planId: form.membershipType === 'Staff' ? undefined : selectedPlanId,
         membershipType: form.membershipType,
         paidAmount,
         discount: discountParsed.value || 0,
@@ -149,8 +146,7 @@ export default function MembersPage() {
         gender: form.gender || undefined,
         weight: form.weight.trim() || undefined,
         joinDate: form.joinDate,
-        planStartDate: planStart,
-        expiryDate,
+        planStartDate: form.membershipType === 'Staff' ? undefined : planStart,
       });
       setShowAdd(false);
       setForm({ ...EMPTY_ADD, planId: planList[0]?.id || '' });
@@ -228,7 +224,7 @@ export default function MembersPage() {
               </div>
               <StatusBadge status={status} />
             </div>
-            <p className="text-xs text-zinc-400 mb-3">{planName} · Expires {formatDate(member.expiryDate)}</p>
+            <p className="text-xs text-zinc-400 mb-3">{member.membershipType === 'Staff' ? `Staff · Joined ${formatDate(member.joinDate)}` : `${planName} · Expires ${formatDate(member.expiryDate)}`}</p>
             <div className="flex gap-2">
               <button type="button" onClick={() => setSelectedId(member.id)} className="flex-1 py-2 rounded-lg bg-zinc-800 text-xs font-medium flex items-center justify-center gap-1">
                 <Eye size={14} /> View
@@ -279,8 +275,8 @@ export default function MembersPage() {
                     </div>
                   </div>
                 </td>
-                <td className="p-3 text-zinc-400">{planName}</td>
-                <td className="p-3 text-zinc-400">{formatDate(member.expiryDate)}</td>
+                <td className="p-3 text-zinc-400">{member.membershipType === 'Staff' ? 'Staff' : planName}</td>
+                <td className="p-3 text-zinc-400">{member.membershipType === 'Staff' ? `Joined ${formatDate(member.joinDate)}` : formatDate(member.expiryDate)}</td>
                 <td className="p-3"><StatusBadge status={status} /></td>
                 <td className="p-3">
                   <div className="flex justify-end gap-2">
@@ -322,20 +318,20 @@ export default function MembersPage() {
               <option value="Complimentary">Complimentary (free / known person)</option>
               <option value="Staff">Staff (gym team)</option>
             </select>
-            <select value={selectedPlanId} onChange={e => setForm({ ...form, planId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm">
+            {form.membershipType !== 'Staff' && <><select value={selectedPlanId} onChange={e => setForm({ ...form, planId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm">
               {!selectedPlanId && <option value="">Select a plan</option>}
               {planList.map(p => <option key={p.id} value={p.id}>{p.name} – ₹{p.price}</option>)}
             </select>
-            <p className="text-xs text-zinc-500">Expiry fills in from joining date + plan duration. Change joining date for past members.</p>
+            <p className="text-xs text-zinc-500">Expiry fills in from joining date + plan duration. Change joining date for past members.</p></>}
             <label className="block text-xs text-zinc-500">Joining date
               <input type="date" value={form.joinDate} onChange={e => setForm({ ...form, joinDate: e.target.value, planStartDate: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm text-white" />
             </label>
-            <label className="block text-xs text-zinc-500">Plan start date
+            {form.membershipType !== 'Staff' && <><label className="block text-xs text-zinc-500">Plan start date
               <input type="date" value={form.planStartDate} onChange={e => setForm({ ...form, planStartDate: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm text-white" />
             </label>
             <label className="block text-xs text-zinc-500">Expiry date (auto: joining / plan start + {selectedPlan?.duration || 'plan'})
               <input type="date" readOnly value={expiryDate} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950/70 border border-zinc-700 text-sm text-zinc-300" />
-            </label>
+            </label></>}
             {form.membershipType === 'Paid' && (
               <>
                 <input

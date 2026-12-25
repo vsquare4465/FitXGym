@@ -4,6 +4,7 @@ import { Member } from '../../src/types.js';
 export function toClientMember(m: PrismaMember): Member {
   return {
     id: m.id,
+    createdAt: m.createdAt.toISOString(),
     name: m.name,
     email: m.email ?? '',
     phone: m.phone,

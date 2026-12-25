@@ -12,6 +12,8 @@ import { normalizeWhatsAppNumber } from '../lib/whatsapp.js';
 import { daysUntil } from '../lib/dateRange.js';
 import { istNowTime, istToday, minutesBetweenIst } from '../lib/ist.js';
 import { addPlanDuration } from '../lib/planDates.js';
+import { computeMemberDisplayStatus } from '../lib/memberStatus.js';
+import { memberOutstandingBalance, paymentMembership } from '../lib/memberBalance.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -51,8 +53,20 @@ router.get('/dashboard', requirePermission('dashboard', 'read'), async (req, res
 
 // --- Members ---
 router.get('/members', requirePermission('members', 'read'), async (_req, res) => {
-  const members = await prisma.member.findMany({ orderBy: { name: 'asc' } });
-  res.json(members.map(toClientMember));
+  const [members, memberships, payments] = await Promise.all([
+    prisma.member.findMany({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+    prisma.membership.findMany(),
+    prisma.payment.findMany(),
+  ]);
+  res.json(members.map(member => {
+    const exempt = isPaymentExempt(member.membershipType);
+    const pendingAmount = exempt ? 0 : memberOutstandingBalance(memberships, payments, member.id);
+    return {
+      ...toClientMember(member),
+      pendingAmount,
+      displayStatus: computeMemberDisplayStatus(member.status, member.expiryDate, pendingAmount > 0, exempt, member.membershipType === 'Staff'),
+    };
+  }));
 });
 
 router.get('/members/:id/profile', requirePermission('members', 'read'), async (req, res) => {
@@ -112,7 +126,8 @@ router.post('/members', requirePermission('members', 'write'), async (req, res) 
     return res.status(400).json({ error: 'Enter a valid amount, or choose Pay later if not paid yet' });
   }
   let paidAmount = paidParsed.value;
-  const plan = body.planId ? await prisma.plan.findUnique({ where: { id: body.planId } }) : null;
+  const plan = membershipType === 'Staff' ? { id: 'STAFF', duration: '1 day', price: 0 }
+    : body.planId ? await prisma.plan.findUnique({ where: { id: body.planId } }) : null;
   if (!plan) {
     return res.status(400).json({ error: 'Pick a membership plan' });
   }
@@ -146,8 +161,8 @@ router.post('/members', requirePermission('members', 'write'), async (req, res) 
   const passwordHash = email ? await bcrypt.hash(password, 10) : null;
   const joinDate = parseIsoDate(body.joinDate) || todayIso();
   const planStartDate = parseIsoDate(body.planStartDate) || joinDate;
-  const expiryDate = addPlanDuration(planStartDate, plan.duration);
-  const expiredAlready = expiryDate < todayIso();
+  const expiryDate = membershipType === 'Staff' ? joinDate : addPlanDuration(planStartDate, plan.duration);
+  const expiredAlready = membershipType !== 'Staff' && expiryDate < todayIso();
   const memberStatus = body.status || (expiredAlready ? 'Expired' : 'Active');
   const membershipStatus = expiredAlready ? 'Expired' : 'Active';
   const paymentExempt = isPaymentExempt(membershipType);
@@ -352,7 +367,7 @@ router.put('/members/:id', requirePermission('members', 'write'), async (req, re
       measurementsHistory: body.measurementsHistory,
       bmi: body.bmi,
       bodyFat: body.bodyFat,
-      progressImages: body.progressImages ?? [],
+      progressImages: body.progressImages,
       workoutPlan: body.workoutPlan,
       dietPlan: body.dietPlan,
       messages: body.messages,
@@ -556,6 +571,12 @@ router.post('/payments', requirePermission('payments', 'write'), async (req, res
   const expectedAmount = expectedParsed.ok ? expectedParsed.value : undefined;
   const amount = paidParsed.value;
   const status = p.status === 'Pending' || amount <= 0 ? 'Pending' : p.status === 'Failed' ? 'Failed' : 'Completed';
+  const memberships = await prisma.membership.findMany({ where: { memberId: member.id } });
+  const membership = paymentMembership({
+    memberId: member.id, membershipId: p.membershipId, category: p.category || 'Partial Payment',
+    date: p.date || todayIso(), status, amount,
+  }, memberships);
+  if (p.membershipId && !membership) return res.status(400).json({ error: 'Membership not found for this member' });
   try {
     const created = await atomic(async (tx) => {
     const created = await tx.payment.create({
@@ -569,17 +590,17 @@ router.post('/payments', requirePermission('payments', 'write'), async (req, res
         status,
         invoiceNo: p.invoiceNo || `FTX-INV-${Math.floor(6000 + Math.random() * 3000)}`,
         referenceNo: p.referenceNo || undefined,
-        membershipId: p.membershipId || undefined,
+        membershipId: membership?.id,
         notes: p.notes || (amount <= 0 ? 'Not paid yet' : undefined),
         recordedBy: p.recordedBy || undefined,
         expectedAmount: expectedAmount && expectedAmount > amount ? expectedAmount : undefined,
       },
     });
-    if (p.membershipId && amount > 0) {
-      const ms = await tx.membership.findUnique({ where: { id: String(p.membershipId) } });
+    if (membership && amount > 0 && status !== 'Failed') {
+      const ms = await tx.membership.findUnique({ where: { id: membership.id } });
       if (ms) {
         await tx.membership.update({
-          where: { id: String(p.membershipId) },
+          where: { id: membership.id },
           data: { paidAmount: { increment: amount } },
         });
       }

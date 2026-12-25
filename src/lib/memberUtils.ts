@@ -61,12 +61,14 @@ export function getMemberDisplayStatus(
   member: Member,
   payments: Payment[],
 ): MemberDisplayStatus {
+  if (member.displayStatus) return member.displayStatus;
   const hasPending = payments.some(
     p => p.memberId === member.id && p.status === 'Pending',
   );
   const paymentExempt = member.membershipType === 'Complimentary' || member.membershipType === 'Staff';
   if (member.status === 'Frozen') return 'Inactive';
   if (member.status === 'Pending') return 'Pending';
+  if (member.membershipType === 'Staff' && member.status === 'Active') return 'Active';
   if (!paymentExempt && hasPending) return 'Payment Pending';
 
   const days = daysUntil(member.expiryDate);

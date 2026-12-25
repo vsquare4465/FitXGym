@@ -4,7 +4,7 @@ import { istToday } from './ist.js';
 import { computeMemberDisplayStatus, memberHasPendingPayment } from './memberStatus.js';
 import { isPaymentExempt } from './permissions.js';
 import { toClientMember } from './memberMapper.js';
-import { memberOutstandingBalance } from './memberBalance.js';
+import { memberOutstandingBalance, reconciledMemberships } from './memberBalance.js';
 
 const MEMBERSHIP_CATEGORIES = [
   'Membership',
@@ -91,8 +91,9 @@ export async function buildDashboard(query: {
       displayStatus: computeMemberDisplayStatus(
         m.status,
         m.expiryDate,
-        memberHasPendingPayment(pendingPaymentsList, memberships, m.id),
+        memberHasPendingPayment(allPayments, memberships, m.id),
         isPaymentExempt(m.membershipType),
+        m.membershipType === 'Staff',
       ),
     }));
 
@@ -174,13 +175,13 @@ export async function getMemberProfile(memberId: string) {
   const member = await prisma.member.findUnique({ where: { id: memberId } });
   if (!member) return null;
 
-  const [memberships, payments, attendance, plans, pendingPayments] = await Promise.all([
+  const [storedMemberships, payments, attendance, plans] = await Promise.all([
     prisma.membership.findMany({ where: { memberId }, orderBy: { startDate: 'desc' } }),
     prisma.payment.findMany({ where: { memberId }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] }),
     prisma.attendanceRecord.findMany({ where: { memberId }, orderBy: { date: 'desc' }, take: 30 }),
     prisma.plan.findMany(),
-    prisma.payment.findMany({ where: { memberId, status: 'Pending' } }),
   ]);
+  const memberships = reconciledMemberships(storedMemberships, payments);
 
   const planMap = Object.fromEntries(plans.map(p => [p.id, p]));
   const currentMembership = memberships[0];
@@ -191,7 +192,7 @@ export async function getMemberProfile(memberId: string) {
   const currentAmount = currentMembership?.amount ?? currentPlan?.price ?? 0;
   const currentPaid = currentMembership?.paidAmount ?? 0;
   const pendingAmount = isPaymentExempt(member.membershipType) ? 0
-    : Math.max(memberOutstandingBalance(memberships, pendingPayments, memberId),
+    : Math.max(memberOutstandingBalance(storedMemberships, payments, memberId),
       currentMembership ? 0 : Math.max(0, currentAmount - currentPaid));
 
   return {
@@ -201,6 +202,7 @@ export async function getMemberProfile(memberId: string) {
       member.expiryDate,
       pendingAmount > 0,
       isPaymentExempt(member.membershipType),
+      member.membershipType === 'Staff',
     ),
     currentMembership: currentMembership
       ? {

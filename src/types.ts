@@ -73,6 +73,9 @@ export type MemberDisplayStatus =
 
 export interface Member {
   id: string;
+  createdAt?: string;
+  displayStatus?: MemberDisplayStatus;
+  pendingAmount?: number;
   name: string;
   email: string;
   phone: string;

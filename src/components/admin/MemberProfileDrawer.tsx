@@ -92,6 +92,7 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
   const m = profile?.member;
   const lastPayment = profile?.payments.find(payment => payment.amount > 0 && payment.status !== 'Failed');
   const paymentExempt = m?.membershipType === 'Complimentary' || m?.membershipType === 'Staff';
+  const isStaff = m?.membershipType === 'Staff';
   const outstanding = profile
     ? Math.max(profile.pendingAmount, profile.currentMembership?.pending ?? 0)
     : 0;
@@ -140,13 +141,11 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
     }
     setEditSaving(true);
     try {
-      const { email: _email, ...memberRest } = m;
       await adminApi.updateMember(memberId, {
-        ...memberRest,
         name: editForm.name,
         phone: editForm.phone,
         whatsapp: editForm.whatsapp || editForm.phone,
-        dateOfBirth: editForm.dateOfBirth || undefined,
+        dateOfBirth: editForm.membershipType === 'Staff' ? undefined : editForm.dateOfBirth || undefined,
         address: shortAddress(editForm.address) || undefined,
         aadhaar: digitsOnly(editForm.aadhaar) || null,
         idProofUrl: editForm.idProofUrl,
@@ -155,9 +154,8 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
         status: editForm.status,
         gender: editForm.gender || undefined,
         joinDate: editForm.joinDate,
-        planStartDate: editPlanStart || editForm.joinDate,
-        planId: editForm.planId || m.planId,
-        expiryDate: editExpiry,
+        planStartDate: editForm.membershipType === 'Staff' ? undefined : editPlanStart || editForm.joinDate,
+        planId: editForm.membershipType === 'Staff' ? undefined : editForm.planId || m.planId,
       });
       setShowEdit(false);
       onRefresh();
@@ -342,7 +340,7 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
                   <Pencil size={14} /> Edit details
                 </button>
               )}
-              {canEdit && (
+              {canEdit && !isStaff && (
                 <button type="button" onClick={() => { setRenewPlanId(m.planId); setActionError(''); setRenewPayMode('later'); setPaidAmount(''); setRenewDiscount(''); setShowRenew(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-orange-600 text-black text-xs font-semibold">
                   <RefreshCw size={14} /> Renew
                 </button>
@@ -381,7 +379,7 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
                 <div><dt className="text-zinc-500 text-xs">WhatsApp</dt><dd>{m.whatsapp || m.phone || '—'}</dd></div>
                 <div><dt className="text-zinc-500 text-xs">Aadhaar</dt><dd>{maskAadhaar(m.aadhaar)}</dd></div>
                 {m.idProofUrl?.startsWith('/api/public/media/') && <div><dt className="text-zinc-500 text-xs">Aadhaar document</dt><dd><a href={m.idProofUrl} target="_blank" rel="noreferrer" className="text-orange-400 underline">View document</a></dd></div>}
-                <div><dt className="text-zinc-500 text-xs">DOB</dt><dd>{m.dateOfBirth ? formatDate(m.dateOfBirth) : '-'}</dd></div>
+                {!isStaff && <div><dt className="text-zinc-500 text-xs">DOB</dt><dd>{m.dateOfBirth ? formatDate(m.dateOfBirth) : '-'}</dd></div>}
                 <div className="col-span-2"><dt className="text-zinc-500 text-xs">Address</dt><dd>{m.address || '-'}</dd></div>
                 <div><dt className="text-zinc-500 text-xs">Type</dt><dd>{MEMBERSHIP_TYPE_LABELS[m.membershipType || 'Paid']}</dd></div>
                 <div><dt className="text-zinc-500 text-xs">Gender</dt><dd>{m.gender || '-'}</dd></div>
@@ -391,7 +389,7 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
               </dl>
             </section>
 
-            <section>
+            {!isStaff && <section>
               <h3 className="text-xs font-semibold text-zinc-500 uppercase mb-2">Current membership</h3>
               <div className="rounded-lg border border-zinc-800 p-3 space-y-1 text-sm">
                 <p className="font-medium">{profile.currentPlan?.name || m.planId}</p>
@@ -412,9 +410,9 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
                   )}
                 </div>
               </div>
-            </section>
+            </section>}
 
-            <section>
+            {!isStaff && <section>
               <h3 className="text-xs font-semibold text-zinc-500 uppercase mb-2">Attendance</h3>
               <p className="text-sm">{profile.attendance.totalVisits} total visits</p>
               <p className="text-xs text-zinc-500">Last visit: {profile.attendance.lastVisit ? `${formatDate(profile.attendance.lastVisit.date)} at ${formatAttendanceTime(profile.attendance.lastVisit.checkIn)}` : 'Never'}</p>
@@ -426,9 +424,9 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
                   </div>
                 ))}
               </div>
-            </section>
+            </section>}
 
-            <section>
+            {!isStaff && <section>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-xs font-semibold text-zinc-500 uppercase">Payment history</h3>
                 <Link to={`/admin/payments?member=${memberId}`} className="text-[10px] text-orange-500 hover:text-orange-400">View all →</Link>
@@ -465,9 +463,9 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
                   </p>
                 )}
               </div>
-            </section>
+            </section>}
 
-            <section>
+            {!isStaff && <section>
               <h3 className="text-xs font-semibold text-zinc-500 uppercase mb-2">Membership history</h3>
               <div className="space-y-2">
                 {profile.memberships.map(ms => (
@@ -477,7 +475,7 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
                   </div>
                 ))}
               </div>
-            </section>
+            </section>}
           </div>
         )}
 
@@ -486,22 +484,22 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
             <div className="absolute inset-0 bg-black/70" onClick={() => setShowEdit(false)} />
             <div className="relative bg-zinc-900 border border-zinc-800 rounded-xl p-5 w-full max-w-md max-h-[90vh] overflow-y-auto space-y-3">
               <h3 className="font-semibold">Edit member details</h3>
-              <label className="block text-xs text-zinc-400">Last payment received
+              {editForm.membershipType !== 'Staff' && <label className="block text-xs text-zinc-400">Last payment received
                 <input readOnly value={lastPayment ? formatCurrency(lastPayment.amount) + ' · ' + formatDate(lastPayment.date) + ' · ' + lastPayment.paymentMethod : 'No payment received yet'} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm text-zinc-300" />
-              </label>
+              </label>}
               <MemberPhotoPicker value={editForm.photo} onChange={photo => { setEditForm({ ...editForm, photo }); setEditError(''); }} onError={setEditError} />
               <input required placeholder="Full name" value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm" />
               <input inputMode="numeric" placeholder="10-digit mobile (optional)" value={editForm.phone} onChange={e => { setEditForm({ ...editForm, phone: e.target.value }); setEditError(''); }} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm" />
               <input inputMode="numeric" maxLength={12} placeholder="Aadhaar (optional, 12 digits)" value={editForm.aadhaar} onChange={e => { setEditForm({ ...editForm, aadhaar: digitsOnly(e.target.value).slice(0, 12) }); setEditError(''); }} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm" />
               <AadhaarPicker value={editForm.idProofUrl} onChange={idProofUrl => setEditForm(current => ({ ...current, idProofUrl }))} onBusyChange={setDocumentBusy} />
               <input placeholder="WhatsApp" value={editForm.whatsapp} onChange={e => setEditForm({ ...editForm, whatsapp: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm" />
-              <label className="block text-xs text-zinc-400">Date of birth (DOB)
+              {editForm.membershipType !== 'Staff' && <label className="block text-xs text-zinc-400">Date of birth (DOB)
                 <input type="date" value={editForm.dateOfBirth} onChange={e => setEditForm({ ...editForm, dateOfBirth: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm text-white" />
-              </label>
+              </label>}
               <label className="block text-xs text-zinc-500">Joining date
                 <input type="date" value={editForm.joinDate} onChange={e => setEditForm({ ...editForm, joinDate: e.target.value, planStartDate: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm text-white" />
               </label>
-              <select value={editForm.planId} onChange={e => setEditForm({ ...editForm, planId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm">
+              {editForm.membershipType !== 'Staff' && <><select value={editForm.planId} onChange={e => setEditForm({ ...editForm, planId: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm">
                 {plans.map(p => (
                   <option key={p.id} value={p.id}>{p.name} · {p.duration}</option>
                 ))}
@@ -511,7 +509,7 @@ export default function MemberProfileDrawer({ memberId, plans, gymName, onClose,
               </label>
               <label className="block text-xs text-zinc-500">Expiry date (auto: joining / plan start + {editPlan?.duration || 'plan'})
                 <input type="date" readOnly value={editExpiry} className="mt-1 w-full px-3 py-2 rounded-lg bg-zinc-950/70 border border-zinc-700 text-sm text-zinc-300" />
-              </label>
+              </label></>}
               <input maxLength={80} placeholder="Address (area / locality, e.g. Senthli, Khurja)" value={editForm.address} onChange={e => setEditForm({ ...editForm, address: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm" />
               <select value={editForm.membershipType} onChange={e => setEditForm({ ...editForm, membershipType: e.target.value as MembershipType })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-sm">
                 <option value="Paid">Paid member</option>
